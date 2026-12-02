@@ -3,5 +3,9 @@
     <Build />
     <Deploy />
   </Project>
+  <Project Path="visitorstracker/visitorstracker.esproj">
+    <Build />
+    <Deploy />
+  </Project>
   <Project Path="WebInventory/WebInventory.csproj" />
 </Solution>
