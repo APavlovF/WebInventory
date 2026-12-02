@@ -223,7 +223,7 @@ export const pt: Record<TKey, string> = {
     'produce.title': 'Produzir lote',
     'promo.alert': 'Obrigado pelo seu interesse!\nO sistema de assinatura ainda não está disponível.\nSe você precisa de uma solução personalizada de estoque, automação, produção, armazém ou gestão empresarial, entre em contato:\n{email}\nNossa equipe terá prazer em conhecer suas necessidades e criar uma solução sob medida para o seu negócio.',
     'promo.subscribe': 'Assinar',
-    'promo.text': 'Use esta plataforma no seu negócio ou solicite uma solução sob medida. Assine ou entre em contato em {email}.',
+    'promo.text': 'Solicite uma solução sob medida. Entre em contato em {email}.',
     'promo.title': 'Gostou deste sistema de estoque?',
     'rmMat.confirm': 'Remover {count} material(is)?\n\nOs materiais deixarão de aparecer no estoque, nos relatórios e nas listas suspensas.\n\nOs produtos existentes manterão suas receitas.',
     'rmMat.errRemoving': 'Erro ao remover materiais.',

@@ -570,7 +570,7 @@ export default function MainFrame() {
                                     </p>
                                 </div>
 
-                                <button
+                                {/* <button
                                     type="button"
                                     onClick={() => setShowSubscribeModal(true)}
                                     style={{
@@ -586,7 +586,7 @@ export default function MainFrame() {
                                     }}
                                 >
                                     {t('promo.subscribe')}
-                                </button>
+                                </button> */}
                             </div>
                         )}
 

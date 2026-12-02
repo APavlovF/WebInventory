@@ -222,7 +222,7 @@ export const en = {
     'produce.title': 'Produce Batch',
     'promo.alert': 'Thank you for your interest!\nThe subscription system is not available yet.\nIf you need a custom inventory, automation, production, warehouse, or business management solution, please contact:\n{email}\nOur team would be happy to discuss your requirements and build a solution tailored to your business.',
     'promo.subscribe': 'Subscribe',
-    'promo.text': 'Use this platform for your business or request a custom-built solution. Subscribe or reach out at {email}.',
+    'promo.text': 'Request a custom-built solution. Reach out at {email}.',
     'promo.title': 'Like this inventory system?',
     'rmMat.confirm': 'Remove {count} material(s)?\n\nMaterials will no longer appear in inventory, reports, or dropdown lists.\n\nExisting products will keep their recipes.',
     'rmMat.errRemoving': 'Error removing materials.',

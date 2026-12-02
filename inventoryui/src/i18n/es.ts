@@ -223,7 +223,7 @@ export const es: Record<TKey, string> = {
     'produce.title': 'Producir lote',
     'promo.alert': '¡Gracias por su interés!\nEl sistema de suscripción aún no está disponible.\nSi necesita una solución personalizada de inventario, automatización, producción, almacén o gestión empresarial, contacte con:\n{email}\nNuestro equipo estará encantado de conocer sus requisitos y crear una solución a medida para su negocio.',
     'promo.subscribe': 'Suscribirse',
-    'promo.text': 'Use esta plataforma en su negocio o solicite una solución a medida. Suscríbase o escríbanos a {email}.',
+    'promo.text': 'Solicite una solución a medida. Escríbanos a {email}.',
     'promo.title': '¿Le gusta este sistema de inventario?',
     'rmMat.confirm': '¿Eliminar {count} material(es)?\n\nLos materiales dejarán de aparecer en el inventario, los informes y las listas desplegables.\n\nLos productos existentes conservarán sus recetas.',
     'rmMat.errRemoving': 'Error al eliminar materiales.',
