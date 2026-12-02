@@ -9,9 +9,10 @@ import {
 } from './services/visitorSync';
 
 type FilterMode = 'all' | 'in' | 'out';
+type SortColumn = 'arrival' | 'name' | 'visitorId' | 'rank' | 'destination' | 'departure' | 'duration';
+type SortDirection = 'asc' | 'desc';
 
 const MAX_NOTES_LENGTH = 250;
-const CONTROL_HEIGHT = '36px';
 
 const getTodayDateStr = () => {
     const now = new Date();
@@ -31,28 +32,38 @@ const getCurrentTimeStr = () => {
     return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 };
 
-const formatDuration = (arrivalIso: string, departureTime: string, nowMs: number): string => {
-    const arrivalDate = new Date(arrivalIso);
-    if (Number.isNaN(arrivalDate.getTime())) return '—';
+const getDurationMinutes = (arrivalIso: string, departureTime: string, nowTime: string): number => {
+    const arrivalPart = arrivalIso.split('T')[1];
+    if (!arrivalPart) return 0;
 
-    let endMs = nowMs;
-    if (departureTime) {
-        const [hh, mm] = departureTime.split(':').map(Number);
-        if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
-            const depDate = new Date(arrivalDate);
-            depDate.setHours(hh, mm, 0, 0);
-            if (depDate.getTime() < arrivalDate.getTime()) {
-                depDate.setDate(depDate.getDate() + 1);
-            }
-            endMs = depDate.getTime();
-        }
+    const [arrH, arrM] = arrivalPart.split(':').map(Number);
+    const endStr = departureTime || nowTime;
+    const [endH, endM] = endStr.split(':').map(Number);
+
+    if (Number.isNaN(arrH) || Number.isNaN(arrM) || Number.isNaN(endH) || Number.isNaN(endM)) {
+        return 0;
     }
 
-    const diffMins = Math.max(0, Math.floor((endMs - arrivalDate.getTime()) / 60_000));
-    const hours = Math.floor(diffMins / 60);
-    const mins = diffMins % 60;
+    let diff = (endH * 60 + endM) - (arrH * 60 + arrM);
+    if (diff < 0) diff += 24 * 60;
+    return diff;
+};
+
+const formatDurationMinutes = (diff: number): string => {
+    const hours = Math.floor(diff / 60);
+    const mins = diff % 60;
     return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
 };
+
+interface EditDraft {
+    visitorId: string;
+    arrival: string;
+    name: string;
+    rank: string;
+    destination: string;
+    notes: string;
+    departure: string;
+}
 
 interface VisitorsCanvasProps {
     onPendingCountChange?: (count: number) => void;
@@ -63,26 +74,30 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
 
     const [records, setRecords] = useState<VisitorRecord[]>(loadLocalVisitors);
     const [filter, setFilter] = useState<FilterMode>('all');
+    const [destinationFilter, setDestinationFilter] = useState('');
+    const [searchFilter, setSearchFilter] = useState('');
+    const [sortBy, setSortBy] = useState<SortColumn>('arrival');
+    const [sortDir, setSortDir] = useState<SortDirection>('desc');
     const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
-    const [nowMs, setNowMs] = useState<number>(() => Date.now());
+    const [nowTime, setNowTime] = useState<string>(getCurrentTimeStr);
 
-    // Entry form state (only Name is mandatory)
-    const [visitorId, setVisitorId] = useState('');
+    // Entry form state (only Name is required)
     const [arrival, setArrival] = useState<string>(getCurrentDateTimeLocal);
     const [name, setName] = useState('');
+    const [visitorId, setVisitorId] = useState('');
     const [rank, setRank] = useState('');
     const [destination, setDestination] = useState('');
     const [notes, setNotes] = useState('');
 
     // Departure combobox state
-    const [depSearch, setDepSearch] = useState('');
-    const [depDropdownOpen, setDepDropdownOpen] = useState(false);
+    const [departureQuery, setDepartureQuery] = useState('');
+    const [isDepartureOpen, setIsDepartureOpen] = useState(false);
     const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
-    const comboboxRef = useRef<HTMLDivElement | null>(null);
+    const departureBoxRef = useRef<HTMLDivElement | null>(null);
 
-    // Inline row edit state
+    // Inline table edit state
     const [editingId, setEditingId] = useState<string | null>(null);
-    const [editDraft, setEditDraft] = useState({
+    const [editDraft, setEditDraft] = useState<EditDraft>({
         visitorId: '',
         arrival: '',
         name: '',
@@ -92,29 +107,29 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         departure: '',
     });
 
-    // Tick every minute for live Duration updates
+    // Tick every minute so active Duration cells stay live
     useEffect(() => {
-        const updateClock = () => setNowMs(Date.now());
-        const msUntilNextMinute = 60_000 - (Date.now() % 60_000);
-        let intervalId: ReturnType<typeof setInterval> | null = null;
+        const updateClock = () => setNowTime(getCurrentTimeStr());
+        const msUntilNextMinute = (60 - new Date().getSeconds()) * 1000;
 
-        const timeoutId = setTimeout(() => {
+        let intervalId: number | undefined;
+        const timeoutId = window.setTimeout(() => {
             updateClock();
-            intervalId = setInterval(updateClock, 60_000);
+            intervalId = window.setInterval(updateClock, 60_000);
         }, msUntilNextMinute);
 
         return () => {
             clearTimeout(timeoutId);
-            if (intervalId) clearInterval(intervalId);
+            if (intervalId !== undefined) clearInterval(intervalId);
         };
     }, []);
 
-    // Close & clear search when clicking outside the departure combobox
+    // Close and clear departure dropdown when clicking outside
     useEffect(() => {
-        const handleClickOutside = (e: MouseEvent) => {
-            if (comboboxRef.current && !comboboxRef.current.contains(e.target as Node)) {
-                setDepDropdownOpen(false);
-                setDepSearch('');
+        const handleClickOutside = (event: MouseEvent) => {
+            if (departureBoxRef.current && !departureBoxRef.current.contains(event.target as Node)) {
+                setIsDepartureOpen(false);
+                setDepartureQuery('');
             }
         };
         document.addEventListener('mousedown', handleClickOutside);
@@ -154,14 +169,54 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         onPendingCountChange?.(pendingCount);
     }, [pendingCount, onPendingCountChange]);
 
-    // Log Entry (only Name is required; all other fields are optional)
+    // Today's records (newest first by default)
+    const todaysRecords = useMemo(() => {
+        const today = getTodayDateStr();
+        return records
+            .filter((r) => r.arrival.startsWith(today))
+            .sort((a, b) => b.arrival.localeCompare(a.arrival));
+    }, [records]);
+
+    // Active (on-site) visitors for Departure combobox
+    const activeVisitors = useMemo(
+        () => todaysRecords.filter((r) => !r.departure),
+        [todaysRecords]
+    );
+
+    const matchingActiveVisitors = useMemo(() => {
+        const q = departureQuery.trim().toLowerCase();
+        if (!q) return activeVisitors;
+        return activeVisitors.filter(
+            (v) =>
+                v.name.toLowerCase().includes(q) ||
+                (v.visitorId || '').toLowerCase().includes(q) ||
+                v.rank.toLowerCase().includes(q) ||
+                v.destination.toLowerCase().includes(q) ||
+                (v.notes || '').toLowerCase().includes(q)
+        );
+    }, [activeVisitors, departureQuery]);
+
+    const selectedVisitor = useMemo(
+        () => activeVisitors.find((v) => v.id === selectedVisitorId) ?? null,
+        [activeVisitors, selectedVisitorId]
+    );
+
+    // Unique destinations visited today for quick autocomplete
+    const uniqueDestinations = useMemo(() => {
+        const set = new Set<string>();
+        todaysRecords.forEach((r) => {
+            if (r.destination && r.destination !== '—') set.add(r.destination);
+        });
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [todaysRecords]);
+
     const handleAddVisitor = (e: React.FormEvent) => {
         e.preventDefault();
         if (!name.trim()) return;
 
         const newEntry = {
             id: crypto.randomUUID(),
-            visitorId: visitorId.trim(),
+            visitorId: visitorId.trim() || '—',
             arrival: arrival || getCurrentDateTimeLocal(),
             name: name.trim(),
             rank: rank.trim() || '—',
@@ -181,48 +236,6 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         setArrival(getCurrentDateTimeLocal());
     };
 
-    const todaysRecords = useMemo(() => {
-        const today = getTodayDateStr();
-        return records
-            .filter((r) => r.arrival.startsWith(today))
-            .sort((a, b) => a.arrival.localeCompare(b.arrival));
-    }, [records]);
-
-    const activeVisitors = useMemo(
-        () => todaysRecords.filter((r) => !r.departure),
-        [todaysRecords]
-    );
-
-    const matchingActiveVisitors = useMemo(() => {
-        const q = depSearch.trim().toLowerCase();
-        if (!q) return activeVisitors;
-        return activeVisitors.filter(
-            (v) =>
-                v.visitorId.toLowerCase().includes(q) ||
-                v.name.toLowerCase().includes(q) ||
-                v.rank.toLowerCase().includes(q) ||
-                v.destination.toLowerCase().includes(q) ||
-                v.notes.toLowerCase().includes(q)
-        );
-    }, [activeVisitors, depSearch]);
-
-    const selectedVisitor = useMemo(
-        () => activeVisitors.find((v) => v.id === selectedVisitorId) ?? null,
-        [activeVisitors, selectedVisitorId]
-    );
-
-    const handleSelectForDeparture = (rec: VisitorRecord) => {
-        setSelectedVisitorId(rec.id);
-        setDepSearch('');
-        setDepDropdownOpen(false);
-    };
-
-    const handleCancelDepartureSelection = () => {
-        setSelectedVisitorId(null);
-        setDepSearch('');
-        setDepDropdownOpen(false);
-    };
-
     const handleConfirmDeparture = () => {
         if (!selectedVisitor) return;
         const updated = {
@@ -232,18 +245,24 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         };
         void upsertAndSyncVisitor(updated, setRecords);
         setSelectedVisitorId(null);
-        setDepSearch('');
+        setDepartureQuery('');
+    };
+
+    const handleCancelDepartureSelection = () => {
+        setSelectedVisitorId(null);
+        setDepartureQuery('');
+        setIsDepartureOpen(false);
     };
 
     const startEditing = (rec: VisitorRecord) => {
         setEditingId(rec.id);
         setEditDraft({
-            visitorId: rec.visitorId,
+            visitorId: rec.visitorId === '—' ? '' : (rec.visitorId || ''),
             arrival: rec.arrival,
             name: rec.name,
             rank: rec.rank === '—' ? '' : rec.rank,
             destination: rec.destination === '—' ? '' : rec.destination,
-            notes: rec.notes,
+            notes: rec.notes || '',
             departure: rec.departure,
         });
     };
@@ -252,7 +271,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         if (!editDraft.name.trim()) return;
         const updated = {
             ...rec,
-            visitorId: editDraft.visitorId.trim(),
+            visitorId: editDraft.visitorId.trim() || '—',
             arrival: editDraft.arrival || rec.arrival,
             name: editDraft.name.trim(),
             rank: editDraft.rank.trim() || '—',
@@ -265,20 +284,72 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         setEditingId(null);
     };
 
+    const handleSortToggle = (col: SortColumn) => {
+        if (sortBy === col) {
+            setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+        } else {
+            setSortBy(col);
+            setSortDir(col === 'arrival' || col === 'duration' ? 'desc' : 'asc');
+        }
+    };
+
     const counts = useMemo(() => {
-        const onSite = activeVisitors.length;
+        const onSite = todaysRecords.filter((r) => !r.departure).length;
         return {
             all: todaysRecords.length,
             in: onSite,
             out: todaysRecords.length - onSite,
         };
-    }, [todaysRecords.length, activeVisitors.length]);
+    }, [todaysRecords]);
 
-    const filteredRecords = useMemo(() => {
-        if (filter === 'in') return todaysRecords.filter((r) => !r.departure);
-        if (filter === 'out') return todaysRecords.filter((r) => Boolean(r.departure));
-        return todaysRecords;
-    }, [todaysRecords, filter]);
+    const filteredAndSortedRecords = useMemo(() => {
+        let list = todaysRecords;
+
+        if (filter === 'in') list = list.filter((r) => !r.departure);
+        else if (filter === 'out') list = list.filter((r) => Boolean(r.departure));
+
+        const destQ = destinationFilter.trim().toLowerCase();
+        if (destQ) {
+            list = list.filter((r) => r.destination.toLowerCase().includes(destQ));
+        }
+
+        const q = searchFilter.trim().toLowerCase();
+        if (q) {
+            list = list.filter(
+                (r) =>
+                    r.name.toLowerCase().includes(q) ||
+                    (r.visitorId || '').toLowerCase().includes(q) ||
+                    r.rank.toLowerCase().includes(q) ||
+                    r.destination.toLowerCase().includes(q) ||
+                    (r.notes || '').toLowerCase().includes(q)
+            );
+        }
+
+        const dir = sortDir === 'asc' ? 1 : -1;
+        return [...list].sort((a, b) => {
+            switch (sortBy) {
+                case 'arrival':
+                    return a.arrival.localeCompare(b.arrival) * dir;
+                case 'name':
+                    return a.name.localeCompare(b.name) * dir;
+                case 'visitorId':
+                    return (a.visitorId || '').localeCompare(b.visitorId || '') * dir;
+                case 'rank':
+                    return a.rank.localeCompare(b.rank) * dir;
+                case 'destination':
+                    return a.destination.localeCompare(b.destination) * dir;
+                case 'departure':
+                    return (a.departure || '99:99').localeCompare(b.departure || '99:99') * dir;
+                case 'duration': {
+                    const durA = getDurationMinutes(a.arrival, a.departure, nowTime);
+                    const durB = getDurationMinutes(b.arrival, b.departure, nowTime);
+                    return (durA - durB) * dir;
+                }
+            }
+        });
+    }, [todaysRecords, filter, destinationFilter, searchFilter, sortBy, sortDir, nowTime]);
+
+    const CONTROL_HEIGHT = '36px';
 
     const inputStyle: React.CSSProperties = {
         width: '100%',
@@ -312,16 +383,14 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
     };
 
     const labelStyle: React.CSSProperties = {
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
+        display: 'block',
         fontSize: '11px',
         fontWeight: 600,
         color: c.textMuted,
         marginBottom: '5px',
         textTransform: 'uppercase',
         letterSpacing: '0.03em',
-        whiteSpace: 'nowrap',
+        lineHeight: 1,
     };
 
     const formatTime = (isoDateTime: string) => {
@@ -329,19 +398,54 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         return parts[1] ?? isoDateTime;
     };
 
+    const renderSortHeader = (col: SortColumn, label: string, width?: string) => {
+        const isActive = sortBy === col;
+        return (
+            <th style={{ padding: '10px 12px', width, userSelect: 'none' }}>
+                <button
+                    type="button"
+                    onClick={() => handleSortToggle(col)}
+                    style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        margin: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        color: isActive ? c.accent : c.textMuted,
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                    }}
+                >
+                    <span>{label}</span>
+                    <span style={{ fontSize: '10px', opacity: isActive ? 1 : 0.45 }}>
+                        {isActive ? (sortDir === 'asc' ? '▲' : '▼') : '⇅'}
+                    </span>
+                </button>
+            </th>
+        );
+    };
+
+    const hasActiveFilters = Boolean(destinationFilter.trim() || searchFilter.trim() || filter !== 'all');
+
     return (
         <div
             style={{
                 display: 'flex',
                 flexDirection: 'column',
                 height: '100%',
-                padding: '16px 20px',
+                padding: '18px 20px',
                 gap: '14px',
                 overflow: 'hidden',
                 boxSizing: 'border-box',
             }}
         >
-            {/* 1. Log Entry Form (Only Name is mandatory) */}
+            {/* 1. ENTRY FORM (Only Name is required; Id placed after Name) */}
             <form
                 onSubmit={handleAddVisitor}
                 style={{
@@ -349,123 +453,144 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                     border: `1px solid ${c.borderSubtle}`,
                     borderRadius: '10px',
                     padding: '14px 16px',
-                    display: 'grid',
-                    gridTemplateColumns: '175px minmax(140px, 1.1fr) 100px  minmax(120px, 0.9fr) minmax(140px, 1.1fr) minmax(150px, 1.2fr) auto',
+                    display: 'flex',
+                    flexDirection: 'column',
                     gap: '10px',
-                    alignItems: 'end',
                 }}
-            >                
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.arrival')}</label>
-                    <input
-                        type="datetime-local"
-                        value={arrival}
-                        onChange={(e) => setArrival(e.target.value)}
-                        style={inputStyle}
-                    />
+            >
+                <div
+                    style={{
+                        display: 'grid',
+                        gridTemplateColumns: '185px 1.2fr 110px 1fr 1.3fr auto',
+                        gap: '12px',
+                        alignItems: 'end',
+                    }}
+                >
+                    <div style={{ minWidth: 0 }}>
+                        <label style={labelStyle}>{t('visitors.arrival')}</label>
+                        <input
+                            type="datetime-local"
+                            value={arrival}
+                            onChange={(e) => setArrival(e.target.value)}
+                            style={inputStyle}
+                        />
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                        <label style={labelStyle}>{t('visitors.name')}</label>
+                        <input
+                            type="text"
+                            placeholder={t('visitors.namePlaceholder')}
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            required
+                            style={inputStyle}
+                        />
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                        <label style={labelStyle}>Id</label>
+                        <input
+                            type="text"
+                            placeholder="Badge / ID"
+                            value={visitorId}
+                            onChange={(e) => setVisitorId(e.target.value)}
+                            style={inputStyle}
+                        />
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                        <label style={labelStyle}>{t('visitors.rank')}</label>
+                        <input
+                            type="text"
+                            placeholder={t('visitors.rankPlaceholder')}
+                            value={rank}
+                            onChange={(e) => setRank(e.target.value)}
+                            style={inputStyle}
+                        />
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                        <label style={labelStyle}>{t('visitors.destination')}</label>
+                        <input
+                            type="text"
+                            placeholder={t('visitors.destinationPlaceholder')}
+                            value={destination}
+                            onChange={(e) => setDestination(e.target.value)}
+                            style={inputStyle}
+                        />
+                    </div>
+
+                    <button
+                        type="submit"
+                        style={{
+                            height: CONTROL_HEIGHT,
+                            padding: '0 18px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            backgroundColor: c.accent,
+                            color: c.onAccent,
+                            fontWeight: 700,
+                            fontSize: '13px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                            boxSizing: 'border-box',
+                        }}
+                    >
+                        + {t('visitors.addBtn')}
+                    </button>
                 </div>
 
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.name')}</label>
-                    <input
-                        type="text"
-                        placeholder={t('visitors.namePlaceholder')}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        required
-                        style={inputStyle}
-                    />
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>Id</label>
-                    <input
-                        type="text"
-                        placeholder="Badge / ID"
-                        value={visitorId}
-                        onChange={(e) => setVisitorId(e.target.value)}
-                        style={inputStyle}
-                    />
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.rank')}</label>
-                    <input
-                        type="text"
-                        placeholder={t('visitors.rankPlaceholder')}
-                        value={rank}
-                        onChange={(e) => setRank(e.target.value)}
-                        style={inputStyle}
-                    />
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.destination')}</label>
-                    <input
-                        type="text"
-                        placeholder={t('visitors.destinationPlaceholder')}
-                        value={destination}
-                        onChange={(e) => setDestination(e.target.value)}
-                        style={inputStyle}
-                    />
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>
-                        <span>Notes</span>
-                        <span style={{ fontFamily: 'monospace', fontSize: '10px', opacity: 0.75 }}>
-                            {notes.length}/{MAX_NOTES_LENGTH}
-                        </span>
+                {/* Notes Row (250 char limit) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <label style={{ ...labelStyle, marginBottom: 0, width: '48px', flexShrink: 0 }}>
+                        Notes
                     </label>
                     <input
                         type="text"
                         maxLength={MAX_NOTES_LENGTH}
-                        placeholder="Max 250 chars"
+                        placeholder="Notes (max 250 characters)..."
                         value={notes}
-                        onChange={(e) => setNotes(e.target.value.slice(0, MAX_NOTES_LENGTH))}
-                        style={inputStyle}
+                        onChange={(e) => setNotes(e.target.value)}
+                        style={{ ...inputStyle, flex: 1 }}
                     />
+                    <span
+                        style={{
+                            fontSize: '11px',
+                            fontFamily: 'monospace',
+                            color: notes.length >= MAX_NOTES_LENGTH ? c.warning : c.textMuted,
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        {notes.length}/{MAX_NOTES_LENGTH}
+                    </span>
                 </div>
-
-                <button
-                    type="submit"
-                    style={{
-                        height: CONTROL_HEIGHT,
-                        padding: '0 16px',
-                        borderRadius: '6px',
-                        border: 'none',
-                        backgroundColor: c.accent,
-                        color: c.onAccent,
-                        fontWeight: 700,
-                        fontSize: '13px',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        boxSizing: 'border-box',
-                    }}
-                >
-                    + {t('visitors.addBtn')}
-                </button>
             </form>
 
-            {/* 2. Departure Search Combobox & Read-Only Visitor Card */}
+            {/* 2. DEPARTURE SEARCH COMBOBOX + READONLY VISITOR CARD */}
             <div
+                ref={departureBoxRef}
                 style={{
                     backgroundColor: alpha('bgSurface', 0.45),
-                    border: `1px solid ${selectedVisitor ? alpha('warning', 0.45) : c.borderSubtle}`,
+                    border: `1px solid ${selectedVisitor ? alpha('accent', 0.45) : c.borderSubtle}`,
                     borderRadius: '10px',
                     padding: '14px 16px',
-                    display: 'grid',
-                    gridTemplateColumns: '240px 80px minmax(130px, 1fr) 90px minmax(110px, 0.85fr) minmax(130px, 1fr) minmax(130px, 1fr) auto',
-                    gap: '10px',
-                    alignItems: 'end',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
                 }}
             >
-                {/* Searchable Combobox */}
-                <div ref={comboboxRef} style={{ position: 'relative', minWidth: 0 }}>
-                    <label style={labelStyle}>
-                        Log Departure ({activeVisitors.length})
-                    </label>
-                    <div style={{ position: 'relative', height: CONTROL_HEIGHT }}>
+                <div style={{ position: 'relative' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                        <label style={{ ...labelStyle, marginBottom: 0 }}>
+                            {t('visitors.departureSearchLabel')}
+                        </label>
+                        <span style={{ fontSize: '11px', fontFamily: 'monospace', color: c.textMuted }}>
+                            {activeVisitors.length} on-site
+                        </span>
+                    </div>
+
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                         <input
                             type="text"
                             placeholder={
@@ -474,53 +599,44 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                     : t('visitors.departureSearchPlaceholder')
                             }
                             disabled={activeVisitors.length === 0}
-                            value={depSearch}
-                            onFocus={() => setDepDropdownOpen(true)}
-                            onBlur={() => {
-                                setTimeout(() => {
-                                    if (
-                                        comboboxRef.current &&
-                                        !comboboxRef.current.contains(document.activeElement)
-                                    ) {
-                                        setDepDropdownOpen(false);
-                                        setDepSearch('');
-                                    }
-                                }, 120);
-                            }}
+                            value={departureQuery}
+                            onFocus={() => setIsDepartureOpen(true)}
                             onKeyDown={(e) => {
                                 if (e.key === 'Escape') {
-                                    setDepDropdownOpen(false);
-                                    setDepSearch('');
-                                    e.currentTarget.blur();
+                                    setIsDepartureOpen(false);
+                                    setDepartureQuery('');
+                                    (e.target as HTMLInputElement).blur();
                                 }
                             }}
                             onChange={(e) => {
-                                setDepSearch(e.target.value);
-                                setDepDropdownOpen(true);
+                                setDepartureQuery(e.target.value);
+                                setIsDepartureOpen(true);
+                                if (selectedVisitorId) setSelectedVisitorId(null);
                             }}
                             style={{
                                 ...inputStyle,
-                                paddingRight: depSearch ? '28px' : '10px',
+                                paddingRight: departureQuery ? '34px' : '10px',
                             }}
                         />
-                        {depSearch && (
+
+                        {departureQuery && (
                             <button
                                 type="button"
                                 onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => setDepSearch('')}
+                                onClick={() => {
+                                    setDepartureQuery('');
+                                    setIsDepartureOpen(false);
+                                }}
                                 title="Clear search"
                                 style={{
                                     position: 'absolute',
-                                    right: '6px',
-                                    top: '50%',
-                                    transform: 'translateY(-50%)',
+                                    right: '8px',
                                     background: 'none',
                                     border: 'none',
                                     color: c.textMuted,
                                     cursor: 'pointer',
-                                    fontSize: '12px',
-                                    padding: '2px 4px',
-                                    lineHeight: 1,
+                                    fontSize: '14px',
+                                    padding: '2px 6px',
                                 }}
                             >
                                 ✕
@@ -528,20 +644,20 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                         )}
                     </div>
 
-                    {/* Dropdown Results */}
-                    {depDropdownOpen && activeVisitors.length > 0 && (
+                    {isDepartureOpen && activeVisitors.length > 0 && (
                         <div
                             style={{
                                 position: 'absolute',
-                                top: 'calc(100% + 4px)',
+                                top: '100%',
                                 left: 0,
-                                width: '440px',
-                                maxHeight: '220px',
+                                right: 0,
+                                marginTop: '4px',
+                                maxHeight: '200px',
                                 overflowY: 'auto',
                                 backgroundColor: c.bgSurface,
                                 border: `1px solid ${c.border}`,
                                 borderRadius: '8px',
-                                boxShadow: `0 10px 25px ${alpha('overlay', 0.45)}`,
+                                boxShadow: `0 10px 25px -5px ${alpha('overlay', 0.6)}`,
                                 zIndex: 30,
                             }}
                         >
@@ -555,55 +671,54 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                         key={v.id}
                                         type="button"
                                         onMouseDown={(e) => e.preventDefault()}
-                                        onClick={() => handleSelectForDeparture(v)}
+                                        onClick={() => {
+                                            setSelectedVisitorId(v.id);
+                                            setDepartureQuery('');
+                                            setIsDepartureOpen(false);
+                                        }}
                                         style={{
                                             width: '100%',
                                             textAlign: 'left',
                                             padding: '9px 12px',
+                                            background: 'transparent',
                                             border: 'none',
                                             borderBottom: `1px solid ${c.borderSubtle}`,
-                                            backgroundColor:
-                                                v.id === selectedVisitorId
-                                                    ? alpha('accent', 0.15)
-                                                    : 'transparent',
                                             color: c.text,
                                             cursor: 'pointer',
                                             display: 'flex',
                                             justifyContent: 'space-between',
                                             alignItems: 'center',
-                                            gap: '8px',
                                             fontSize: '13px',
                                         }}
-                                        onMouseEnter={(e) => {
-                                            e.currentTarget.style.backgroundColor = alpha('accent', 0.12);
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            e.currentTarget.style.backgroundColor =
-                                                v.id === selectedVisitorId
-                                                    ? alpha('accent', 0.15)
-                                                    : 'transparent';
-                                        }}
+                                        onMouseEnter={(e) =>
+                                            (e.currentTarget.style.backgroundColor = alpha('accent', 0.12))
+                                        }
+                                        onMouseLeave={(e) =>
+                                            (e.currentTarget.style.backgroundColor = 'transparent')
+                                        }
                                     >
-                                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                            {v.visitorId && (
-                                                <span style={{ fontFamily: 'monospace', fontSize: '11px', color: c.accent, marginRight: '6px' }}>
-                                                    [{v.visitorId}]
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                            <strong>{v.name}</strong>
+                                            {v.visitorId && v.visitorId !== '—' && (
+                                                <span
+                                                    style={{
+                                                        fontFamily: 'monospace',
+                                                        fontSize: '11px',
+                                                        color: c.accent,
+                                                        padding: '1px 6px',
+                                                        borderRadius: '4px',
+                                                        backgroundColor: alpha('accent', 0.1),
+                                                    }}
+                                                >
+                                                    {v.visitorId}
                                                 </span>
                                             )}
-                                            <strong>{v.name}</strong>
                                             <span style={{ color: c.textMuted }}>
-                                                {' '}• {v.rank} • {v.destination}
+                                                • {v.rank} • {v.destination}
                                             </span>
                                         </span>
-                                        <span
-                                            style={{
-                                                fontFamily: 'monospace',
-                                                fontSize: '11px',
-                                                color: c.accent,
-                                                flexShrink: 0,
-                                            }}
-                                        >
-                                            {formatTime(v.arrival)}
+                                        <span style={{ fontFamily: 'monospace', fontSize: '12px', color: c.accent }}>
+                                            In: {formatTime(v.arrival)}
                                         </span>
                                     </button>
                                 ))
@@ -612,108 +727,107 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                     )}
                 </div>
 
-                {/* Read-only Visitor Fields */}                
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>In</label>
-                    <div style={{ ...readonlyFieldStyle, fontFamily: 'monospace', color: c.textMuted }}>
-                        {selectedVisitor ? formatTime(selectedVisitor.arrival) : '—'}
-                    </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.name')}</label>
-                    <div style={{ ...readonlyFieldStyle, fontWeight: selectedVisitor ? 600 : 400 }}>
-                        {selectedVisitor ? selectedVisitor.name : '—'}
-                    </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>Id</label>
-                    <div style={{ ...readonlyFieldStyle, fontFamily: 'monospace', color: c.textMuted }}>
-                        {selectedVisitor ? selectedVisitor.visitorId || '—' : '—'}
-                    </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.rank')}</label>
-                    <div style={{ ...readonlyFieldStyle, color: c.textMuted }}>
-                        {selectedVisitor ? selectedVisitor.rank : '—'}
-                    </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>{t('visitors.destination')}</label>
-                    <div style={readonlyFieldStyle}>
-                        {selectedVisitor ? selectedVisitor.destination : '—'}
-                    </div>
-                </div>
-
-                <div style={{ minWidth: 0 }}>
-                    <label style={labelStyle}>Notes</label>
-                    <div style={{ ...readonlyFieldStyle, color: c.textMuted }} title={selectedVisitor?.notes || ''}>
-                        {selectedVisitor ? selectedVisitor.notes || '—' : '—'}
-                    </div>
-                </div>
-
-                {/* Check Out + Cancel Actions */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <button
-                        type="button"
-                        disabled={!selectedVisitor}
-                        onClick={handleConfirmDeparture}
+                {/* Read-only preview of selected visitor + Check Out & Cancel actions */}
+                {selectedVisitor && (
+                    <div
                         style={{
-                            height: CONTROL_HEIGHT,
-                            padding: '0 14px',
-                            borderRadius: '6px',
-                            border: `1px solid ${selectedVisitor ? alpha('warning', 0.6) : c.borderSubtle}`,
-                            backgroundColor: selectedVisitor ? alpha('warning', 0.16) : alpha('bgSurface', 0.4),
-                            color: selectedVisitor ? c.warning : c.textMuted,
-                            fontWeight: 700,
-                            fontSize: '12px',
-                            cursor: selectedVisitor ? 'pointer' : 'not-allowed',
-                            whiteSpace: 'nowrap',
-                            boxSizing: 'border-box',
+                            display: 'grid',
+                            gridTemplateColumns: '110px 1.2fr 110px 1fr 1.3fr auto',
+                            gap: '12px',
+                            alignItems: 'end',
+                            paddingTop: '10px',
+                            borderTop: `1px solid ${c.borderSubtle}`,
                         }}
                     >
-                        {t('visitors.checkOutBtn')} ({getCurrentTimeStr()})
-                    </button>
+                        <div style={{ minWidth: 0 }}>
+                            <span style={labelStyle}>{t('visitors.arrival')}</span>
+                            <div style={{ ...readonlyFieldStyle, fontFamily: 'monospace' }}>
+                                {formatTime(selectedVisitor.arrival)}
+                            </div>
+                        </div>
 
-                    {selectedVisitor && (
-                        <button
-                            type="button"
-                            onClick={handleCancelDepartureSelection}
-                            title="Cancel departure selection"
-                            style={{
-                                height: CONTROL_HEIGHT,
-                                padding: '0 10px',
-                                borderRadius: '6px',
-                                border: `1px solid ${c.border}`,
-                                backgroundColor: 'transparent',
-                                color: c.textMuted,
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                                whiteSpace: 'nowrap',
-                                boxSizing: 'border-box',
-                            }}
-                        >
-                            {t('visitors.cancelBtn')}
-                        </button>
-                    )}
-                </div>
+                        <div style={{ minWidth: 0 }}>
+                            <span style={labelStyle}>{t('visitors.name')}</span>
+                            <div style={{ ...readonlyFieldStyle, fontWeight: 600 }}>
+                                {selectedVisitor.name}
+                            </div>
+                        </div>
+
+                        <div style={{ minWidth: 0 }}>
+                            <span style={labelStyle}>Id</span>
+                            <div style={{ ...readonlyFieldStyle, fontFamily: 'monospace', color: c.textMuted }}>
+                                {selectedVisitor.visitorId || '—'}
+                            </div>
+                        </div>
+
+                        <div style={{ minWidth: 0 }}>
+                            <span style={labelStyle}>{t('visitors.rank')}</span>
+                            <div style={{ ...readonlyFieldStyle, color: c.textMuted }}>
+                                {selectedVisitor.rank}
+                            </div>
+                        </div>
+
+                        <div style={{ minWidth: 0 }}>
+                            <span style={labelStyle}>{t('visitors.destination')}</span>
+                            <div style={readonlyFieldStyle}>{selectedVisitor.destination}</div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                                type="button"
+                                onClick={handleConfirmDeparture}
+                                style={{
+                                    height: CONTROL_HEIGHT,
+                                    padding: '0 14px',
+                                    borderRadius: '6px',
+                                    border: `1px solid ${alpha('accent', 0.6)}`,
+                                    backgroundColor: c.accent,
+                                    color: c.onAccent,
+                                    fontWeight: 700,
+                                    fontSize: '13px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    boxSizing: 'border-box',
+                                }}
+                            >
+                                {t('visitors.checkOutBtn')} ({nowTime})
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleCancelDepartureSelection}
+                                style={{
+                                    height: CONTROL_HEIGHT,
+                                    padding: '0 12px',
+                                    borderRadius: '6px',
+                                    border: `1px solid ${c.border}`,
+                                    backgroundColor: 'transparent',
+                                    color: c.textMuted,
+                                    fontWeight: 600,
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    boxSizing: 'border-box',
+                                }}
+                            >
+                                {t('visitors.cancelBtn')}
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
 
-            {/* 3. Summary Header & Filter Pills */}
+            {/* 3. SUMMARY HEADER + DESTINATION & SEARCH FILTERS + STATUS PILLS */}
             <div
                 style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     flexWrap: 'wrap',
-                    gap: '12px',
+                    gap: '10px',
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: c.textStrong }}>
                         {t('visitors.todayTitle')}
                     </h2>
@@ -742,54 +856,160 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                     )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '6px' }}>
-                    {(
-                        [
-                            { id: 'all', label: t('visitors.filterAll'), count: counts.all },
-                            { id: 'in', label: t('visitors.filterIn'), count: counts.in },
-                            { id: 'out', label: t('visitors.filterOut'), count: counts.out },
-                        ] as const
-                    ).map((tab) => {
-                        const active = filter === tab.id;
-                        return (
+                {/* Filters Row: Destination filter + General search + Status pills */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {/* Destination Filter */}
+                    <div style={{ position: 'relative', width: '180px' }}>
+                        <input
+                            type="text"
+                            list="today-destinations-list"
+                            placeholder="Filter destination..."
+                            value={destinationFilter}
+                            onChange={(e) => setDestinationFilter(e.target.value)}
+                            style={{
+                                ...inputStyle,
+                                height: '30px',
+                                fontSize: '12px',
+                                paddingRight: destinationFilter ? '24px' : '8px',
+                            }}
+                        />
+                        <datalist id="today-destinations-list">
+                            {uniqueDestinations.map((dest) => (
+                                <option key={dest} value={dest} />
+                            ))}
+                        </datalist>
+                        {destinationFilter && (
                             <button
-                                key={tab.id}
                                 type="button"
-                                onClick={() => setFilter(tab.id)}
+                                onClick={() => setDestinationFilter('')}
+                                title="Clear destination filter"
                                 style={{
-                                    padding: '6px 12px',
-                                    borderRadius: '9999px',
-                                    border: `1px solid ${active ? alpha('accent', 0.5) : c.borderSubtle}`,
-                                    backgroundColor: active ? alpha('accent', 0.15) : c.bgSurface,
-                                    color: active ? c.accent : c.textMuted,
-                                    fontSize: '12px',
-                                    fontWeight: active ? 700 : 500,
+                                    position: 'absolute',
+                                    right: '4px',
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    background: 'none',
+                                    border: 'none',
+                                    color: c.textMuted,
                                     cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
+                                    fontSize: '12px',
                                 }}
                             >
-                                <span>{tab.label}</span>
-                                <span
+                                ✕
+                            </button>
+                        )}
+                    </div>
+
+                    {/* General Search Filter */}
+                    <div style={{ position: 'relative', width: '185px' }}>
+                        <input
+                            type="text"
+                            placeholder="Filter name, id, notes..."
+                            value={searchFilter}
+                            onChange={(e) => setSearchFilter(e.target.value)}
+                            style={{
+                                ...inputStyle,
+                                height: '30px',
+                                fontSize: '12px',
+                                paddingRight: searchFilter ? '24px' : '8px',
+                            }}
+                        />
+                        {searchFilter && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchFilter('')}
+                                title="Clear search filter"
+                                style={{
+                                    position: 'absolute',
+                                    right: '4px',
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    background: 'none',
+                                    border: 'none',
+                                    color: c.textMuted,
+                                    cursor: 'pointer',
+                                    fontSize: '12px',
+                                }}
+                            >
+                                ✕
+                            </button>
+                        )}
+                    </div>
+
+                    {hasActiveFilters && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setDestinationFilter('');
+                                setSearchFilter('');
+                                setFilter('all');
+                            }}
+                            style={{
+                                height: '30px',
+                                padding: '0 10px',
+                                borderRadius: '6px',
+                                border: `1px solid ${c.border}`,
+                                backgroundColor: 'transparent',
+                                color: c.textMuted,
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                            }}
+                        >
+                            Reset
+                        </button>
+                    )}
+
+                    {/* Status Filter Pills */}
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                        {(
+                            [
+                                { id: 'all', label: t('visitors.filterAll'), count: counts.all },
+                                { id: 'in', label: t('visitors.filterIn'), count: counts.in },
+                                { id: 'out', label: t('visitors.filterOut'), count: counts.out },
+                            ] as const
+                        ).map((tab) => {
+                            const active = filter === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setFilter(tab.id)}
                                     style={{
-                                        fontFamily: 'monospace',
-                                        fontSize: '11px',
-                                        padding: '1px 6px',
+                                        height: '30px',
+                                        padding: '0 10px',
                                         borderRadius: '9999px',
-                                        backgroundColor: active ? alpha('accent', 0.25) : alpha('border', 0.5),
-                                        color: active ? c.accentBright : c.text,
+                                        border: `1px solid ${active ? alpha('accent', 0.5) : c.borderSubtle}`,
+                                        backgroundColor: active ? alpha('accent', 0.15) : c.bgSurface,
+                                        color: active ? c.accent : c.textMuted,
+                                        fontSize: '12px',
+                                        fontWeight: active ? 700 : 500,
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
                                     }}
                                 >
-                                    {tab.count}
-                                </span>
-                            </button>
-                        );
-                    })}
+                                    <span>{tab.label}</span>
+                                    <span
+                                        style={{
+                                            fontFamily: 'monospace',
+                                            fontSize: '11px',
+                                            padding: '1px 6px',
+                                            borderRadius: '9999px',
+                                            backgroundColor: active ? alpha('accent', 0.25) : alpha('border', 0.5),
+                                            color: active ? c.accentBright : c.text,
+                                        }}
+                                    >
+                                        {tab.count}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
             </div>
 
-            {/* 4. Chronological Table */}
+            {/* 4. SORTABLE CHRONOLOGICAL TABLE (Id right after Name) */}
             <div
                 style={{
                     flex: 1,
@@ -814,26 +1034,46 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                 top: 0,
                                 backgroundColor: c.bgSurface,
                                 borderBottom: `1px solid ${c.border}`,
-                                color: c.textMuted,
-                                fontSize: '11px',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.04em',
                                 zIndex: 5,
                             }}
                         >
-                            <th style={{ padding: '10px 12px', width: '95px' }}>Id</th>
-                            <th style={{ padding: '10px 12px', width: '95px' }}>{t('visitors.arrival')}</th>
-                            <th style={{ padding: '10px 12px' }}>{t('visitors.name')}</th>
-                            <th style={{ padding: '10px 12px' }}>{t('visitors.rank')}</th>
-                            <th style={{ padding: '10px 12px' }}>{t('visitors.destination')}</th>
-                            <th style={{ padding: '10px 12px', maxWidth: '220px' }}>Notes</th>
-                            <th style={{ padding: '10px 12px', width: '95px' }}>{t('visitors.departure')}</th>
-                            <th style={{ padding: '10px 12px', width: '95px' }}>{t('visitors.duration')}</th>
-                            <th style={{ padding: '10px 12px', width: '165px', textAlign: 'right' }}>Status / Edit</th>
+                            {renderSortHeader('arrival', t('visitors.arrival'), '115px')}
+                            {renderSortHeader('name', t('visitors.name'))}
+                            {renderSortHeader('visitorId', 'Id', '100px')}
+                            {renderSortHeader('rank', t('visitors.rank'))}
+                            {renderSortHeader('destination', t('visitors.destination'))}
+                            <th
+                                style={{
+                                    padding: '10px 12px',
+                                    color: c.textMuted,
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em',
+                                }}
+                            >
+                                Notes
+                            </th>
+                            {renderSortHeader('departure', t('visitors.departure'), '105px')}
+                            {renderSortHeader('duration', t('visitors.duration'), '95px')}
+                            <th
+                                style={{
+                                    padding: '10px 12px',
+                                    width: '165px',
+                                    textAlign: 'right',
+                                    color: c.textMuted,
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em',
+                                }}
+                            >
+                                Status / Edit
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
-                        {filteredRecords.length === 0 ? (
+                        {filteredAndSortedRecords.length === 0 ? (
                             <tr>
                                 <td
                                     colSpan={9}
@@ -847,21 +1087,12 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                 </td>
                             </tr>
                         ) : (
-                            filteredRecords.map((rec) => {
+                            filteredAndSortedRecords.map((rec) => {
                                 const isOnSite = !rec.departure;
                                 const isEditing = editingId === rec.id;
-                                const durationStr = formatDuration(
-                                    isEditing ? editDraft.arrival : rec.arrival,
-                                    isEditing ? editDraft.departure : rec.departure,
-                                    nowMs
+                                const durationLabel = formatDurationMinutes(
+                                    getDurationMinutes(rec.arrival, rec.departure, nowTime)
                                 );
-
-                                const cellInputStyle: React.CSSProperties = {
-                                    ...inputStyle,
-                                    height: '30px',
-                                    padding: '0 8px',
-                                    fontSize: '12px',
-                                };
 
                                 return (
                                     <tr
@@ -871,26 +1102,15 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                             backgroundColor: isOnSite ? alpha('accent', 0.03) : 'transparent',
                                         }}
                                     >
-                                        <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: '12px', color: c.textMuted }}>
-                                            {isEditing ? (
-                                                <input
-                                                    type="text"
-                                                    value={editDraft.visitorId}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, visitorId: e.target.value })}
-                                                    style={cellInputStyle}
-                                                />
-                                            ) : (
-                                                rec.visitorId || '—'
-                                            )}
-                                        </td>
-
                                         <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: c.textStrong }}>
                                             {isEditing ? (
                                                 <input
                                                     type="datetime-local"
                                                     value={editDraft.arrival}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, arrival: e.target.value })}
-                                                    style={{ ...cellInputStyle, width: '165px' }}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, arrival: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 formatTime(rec.arrival)
@@ -902,11 +1122,35 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                 <input
                                                     type="text"
                                                     value={editDraft.name}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
-                                                    style={cellInputStyle}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, name: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 rec.name
+                                            )}
+                                        </td>
+
+                                        <td
+                                            style={{
+                                                padding: '8px 12px',
+                                                fontFamily: 'monospace',
+                                                fontSize: '12px',
+                                                color: c.textMuted,
+                                            }}
+                                        >
+                                            {isEditing ? (
+                                                <input
+                                                    type="text"
+                                                    value={editDraft.visitorId}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, visitorId: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
+                                                />
+                                            ) : (
+                                                rec.visitorId || '—'
                                             )}
                                         </td>
 
@@ -915,8 +1159,10 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                 <input
                                                     type="text"
                                                     value={editDraft.rank}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, rank: e.target.value })}
-                                                    style={cellInputStyle}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, rank: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 rec.rank
@@ -928,8 +1174,10 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                 <input
                                                     type="text"
                                                     value={editDraft.destination}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, destination: e.target.value })}
-                                                    style={cellInputStyle}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, destination: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 rec.destination
@@ -937,16 +1185,15 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                         </td>
 
                                         <td
+                                            title={rec.notes}
                                             style={{
                                                 padding: '8px 12px',
                                                 color: c.textMuted,
-                                                fontSize: '12px',
                                                 maxWidth: '220px',
+                                                whiteSpace: 'nowrap',
                                                 overflow: 'hidden',
                                                 textOverflow: 'ellipsis',
-                                                whiteSpace: 'nowrap',
                                             }}
-                                            title={rec.notes}
                                         >
                                             {isEditing ? (
                                                 <input
@@ -954,12 +1201,9 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                     maxLength={MAX_NOTES_LENGTH}
                                                     value={editDraft.notes}
                                                     onChange={(e) =>
-                                                        setEditDraft({
-                                                            ...editDraft,
-                                                            notes: e.target.value.slice(0, MAX_NOTES_LENGTH),
-                                                        })
+                                                        setEditDraft((d) => ({ ...d, notes: e.target.value }))
                                                     }
-                                                    style={cellInputStyle}
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 rec.notes || '—'
@@ -971,8 +1215,10 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                 <input
                                                     type="time"
                                                     value={editDraft.departure}
-                                                    onChange={(e) => setEditDraft({ ...editDraft, departure: e.target.value })}
-                                                    style={{ ...cellInputStyle, width: '100px' }}
+                                                    onChange={(e) =>
+                                                        setEditDraft((d) => ({ ...d, departure: e.target.value }))
+                                                    }
+                                                    style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                                                 />
                                             ) : (
                                                 rec.departure || '—'
@@ -983,11 +1229,11 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                             style={{
                                                 padding: '8px 12px',
                                                 fontFamily: 'monospace',
-                                                fontWeight: isOnSite ? 600 : 400,
-                                                color: isOnSite ? c.accentBright : c.textMuted,
+                                                fontWeight: 600,
+                                                color: isOnSite ? c.accent : c.textMuted,
                                             }}
                                         >
-                                            {durationStr}
+                                            {durationLabel}
                                         </td>
 
                                         <td style={{ padding: '8px 12px', textAlign: 'right' }}>
@@ -1011,7 +1257,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                             type="button"
                                                             onClick={() => saveEditing(rec)}
                                                             style={{
-                                                                padding: '4px 9px',
+                                                                padding: '4px 8px',
                                                                 borderRadius: '5px',
                                                                 border: 'none',
                                                                 backgroundColor: c.accent,
@@ -1043,12 +1289,12 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                     <>
                                                         <span
                                                             style={{
-                                                                fontSize: '11px',
+                                                                fontSize: '10px',
                                                                 fontFamily: 'monospace',
                                                                 padding: '3px 7px',
                                                                 borderRadius: '9999px',
                                                                 backgroundColor: isOnSite
-                                                                    ? alpha('accent', 0.14)
+                                                                    ? alpha('accent', 0.15)
                                                                     : alpha('border', 0.4),
                                                                 color: isOnSite ? c.accent : c.textMuted,
                                                             }}
@@ -1060,7 +1306,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                                                             type="button"
                                                             onClick={() => startEditing(rec)}
                                                             style={{
-                                                                padding: '4px 9px',
+                                                                padding: '4px 8px',
                                                                 borderRadius: '5px',
                                                                 border: `1px solid ${c.border}`,
                                                                 backgroundColor: c.bgSurface,
