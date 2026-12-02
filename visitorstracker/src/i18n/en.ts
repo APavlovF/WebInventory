@@ -1,0 +1,51 @@
+export const en = {
+    'app.name': 'GateLog',
+    'nav.visitors': 'Visitors Log',
+    'nav.history': 'History',
+    'nav.settings': 'Settings',
+    'nav.today': "Today's Log",
+
+    'theme.warm': 'Warm Theme',
+    'theme.dark': 'Dark Theme',
+    'theme.light': 'Light Theme',
+    'prefs.language': 'Language',
+
+    'visitors.formTitle': 'Register Visitor',
+    'visitors.arrival': 'Date & Arrival',
+    'visitors.name': 'Visitor Name',
+    'visitors.namePlaceholder': 'Full name',
+    'visitors.rank': 'Role / Rank',
+    'visitors.rankPlaceholder': 'e.g. Contractor, VIP, Guest',
+    'visitors.destination': 'Purpose / Destination',
+    'visitors.destinationPlaceholder': 'e.g. Office 204, Delivery, Meeting',
+    'visitors.departure': 'Departure',
+    'visitors.duration': 'Duration',
+    'visitors.addBtn': 'Log Entry',
+
+    'visitors.departureSearchLabel': 'Log Departure — Search On-Site Visitor',
+    'visitors.departureSearchPlaceholder': 'Type visitor name, rank, or destination...',
+    'visitors.noActiveVisitors': 'No visitors currently on-site',
+    'visitors.noMatch': 'No matching on-site visitor found',
+    'visitors.editBtn': 'Edit',
+    'visitors.saveBtn': 'Save',
+    'visitors.cancelBtn': 'Cancel',
+
+    'visitors.todayTitle': "Today's Visitors",
+    'visitors.filterAll': 'All',
+    'visitors.filterIn': 'On-Site',
+    'visitors.filterOut': 'Departed',
+    'visitors.statusIn': 'ON-SITE',
+    'visitors.statusOut': 'DEPARTED',
+    'visitors.checkOutBtn': 'Check Out',
+    'visitors.empty': 'No visitors match the current filter.',
+
+    'footer.tagline': 'Front Desk & Facility Access Control',
+    'footer.copyright': '© 2026 GateLog',
+    'footer.noCookies': 'Local session storage',
+    'legal.termsTitle': 'Terms of Service',
+    'legal.privacyTitle': 'Privacy Policy',
+    'legal.refundTitle': 'Refund Policy',
+    'sidebar.signIn': 'Sign In',
+} as const;
+
+export type TKey = keyof typeof en;

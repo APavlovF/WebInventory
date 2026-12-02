@@ -1,16 +1,19 @@
 import { useState } from 'react';
-import Sidebar, { type NavItem, type TabId } from './Sidebar';
+import Sidebar, { type TabType } from './Sidebar';
 import PreferencesBar from './PreferencesBar';
+import VisitorsCanvas from './VisitorsCanvas';
+import { useI18n } from './i18n/useI18n';
+import type { TKey } from './i18n/en';
 import { c, alpha, type ThemeName } from '../../inventoryui/src/theme/themes';
 
 const SUPPORT_EMAIL = 'pavlovfontanka@gmail.com';
 const DEFAULT_LOGO = './logo.png';
 
-const NAV_ITEMS: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'analytics', label: 'Analytics' },
-    { id: 'settings', label: 'Settings' },
-];
+const tabTitleKey: Record<TabType, TKey> = {
+    today: 'nav.today',
+    history: 'nav.history',
+    settings: 'nav.settings',
+};
 
 interface MainFrameProps {
     theme: ThemeName;
@@ -18,10 +21,9 @@ interface MainFrameProps {
 }
 
 export default function MainFrame({ theme, setTheme }: MainFrameProps) {
-    const [activeTab, setActiveTab] = useState<TabId>('dashboard');
-
-    const currentTitle =
-        NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? 'Dashboard';
+    const { t } = useI18n();
+    const [activeTab, setActiveTab] = useState<TabType>('today');
+    const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
     const footerLinkStyle: React.CSSProperties = {
         background: 'none',
@@ -36,14 +38,16 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
     const renderViewport = () => {
         switch (activeTab) {
-            case 'dashboard':
-                return <div style={{ padding: '24px' }}>Dashboard Canvas</div>;
-            case 'analytics':
-                return <div style={{ padding: '24px' }}>Analytics Canvas</div>;
+            case 'today':
+                return <VisitorsCanvas onPendingCountChange={setPendingSyncCount} />;
+            case 'history':
+                return <div style={{ padding: '24px', color: c.textMuted }}>History Archive (coming next)</div>;
             case 'settings':
-                return <div style={{ padding: '24px' }}>Settings Canvas</div>;
+                return <div style={{ padding: '24px', color: c.textMuted }}>Settings (coming next)</div>;
         }
     };
+
+    const hasPending = pendingSyncCount > 0;
 
     return (
         <div
@@ -60,11 +64,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                 boxSizing: 'border-box',
             }}
         >
-            <Sidebar
-                items={NAV_ITEMS}
-                activeTab={activeTab}
-                onSelectTab={setActiveTab}
-            />
+            <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
             <main
                 style={{
@@ -79,7 +79,6 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                     overflow: 'hidden',
                 }}
             >
-                {/* 3-column grid keeps the title truly centered horizontally above the canvas */}
                 <header
                     style={{
                         display: 'grid',
@@ -91,7 +90,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                         paddingBottom: '12px',
                     }}
                 >
-                    {/* Upper-left corner: Logo + Status badge + App Name */}
+                    {/* Upper-left corner: Logo + Sync Status Pill + App Name */}
                     <div
                         style={{
                             justifySelf: 'start',
@@ -117,11 +116,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                             <img
                                 src={DEFAULT_LOGO}
                                 alt="Logo"
-                                style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'contain',
-                                }}
+                                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                             />
                         </div>
 
@@ -131,13 +126,13 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                                 fontFamily: 'monospace',
                                 padding: '4px 10px',
                                 borderRadius: '9999px',
-                                border: `1px solid ${alpha('accent', 0.4)}`,
-                                color: c.accent,
-                                backgroundColor: alpha('accent', 0.05),
+                                border: `1px solid ${alpha(hasPending ? 'warning' : 'accent', 0.4)}`,
+                                color: hasPending ? c.warning : c.accent,
+                                backgroundColor: alpha(hasPending ? 'warning' : 'accent', 0.05),
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            READY
+                            {hasPending ? `LOCAL QUEUE (${pendingSyncCount})` : 'SYNCED'}
                         </span>
 
                         <span
@@ -149,7 +144,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                                 letterSpacing: '-0.01em',
                             }}
                         >
-                            New App Name
+                            {t('app.name')}
                         </span>
                     </div>
 
@@ -164,10 +159,10 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                             whiteSpace: 'nowrap',
                         }}
                     >
-                        {currentTitle}
+                        {t(tabTitleKey[activeTab])}
                     </h1>
 
-                    {/* Upper-right corner: Theme switcher + Action button */}
+                    {/* Upper-right corner: Theme Switcher + Sign In */}
                     <div
                         style={{
                             justifySelf: 'end',
@@ -198,7 +193,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                                 boxShadow: `0 2px 8px ${alpha('accent', 0.2)}`,
                             }}
                         >
-                            Sign In
+                            {t('sidebar.signIn')}
                         </button>
                     </div>
                 </header>
@@ -233,19 +228,19 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                         color: c.textMuted,
                     }}
                 >
-                    <div>Your App Tagline</div>
+                    <div>{t('footer.tagline')}</div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
-                            Terms of Service
+                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                            {t('legal.termsTitle')}
                         </button>
                         <span>•</span>
-                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
-                            Privacy Policy
+                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                            {t('legal.privacyTitle')}
                         </button>
                         <span>•</span>
-                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
-                            Refund Policy
+                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                            {t('legal.refundTitle')}
                         </button>
                         <span>•</span>
                         <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: c.accent, textDecoration: 'none' }}>

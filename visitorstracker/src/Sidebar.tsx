@@ -1,19 +1,24 @@
+import { useI18n } from './i18n/useI18n';
+import type { TKey } from './i18n/en';
 import { c, alpha } from '../../inventoryui/src/theme/themes';
 
-export type TabId = 'dashboard' | 'analytics' | 'settings';
+export type TabType = 'today' | 'history' | 'settings';
 
-export interface NavItem {
-    id: TabId;
-    label: string;
-}
+const menuLabelKey: Record<TabType, TKey> = {
+    today: 'nav.today',
+    history: 'nav.history',
+    settings: 'nav.settings',
+};
 
 interface SidebarProps {
-    items: NavItem[];
-    activeTab: TabId;
-    onSelectTab: (tab: TabId) => void;
+    activeTab: TabType;
+    setActiveTab: (tab: TabType) => void;
 }
 
-export default function Sidebar({ items, activeTab, onSelectTab }: SidebarProps) {
+export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
+    const { t } = useI18n();
+    const menuItems: TabType[] = ['today', 'history', 'settings'];
+
     return (
         <aside
             style={{
@@ -32,14 +37,14 @@ export default function Sidebar({ items, activeTab, onSelectTab }: SidebarProps)
         >
             <div>
                 <nav style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {items.map((item) => {
-                        const isActive = item.id === activeTab;
+                    {menuItems.map((item) => {
+                        const isActive = item === activeTab;
 
                         return (
                             <button
-                                key={item.id}
+                                key={item}
                                 type="button"
-                                onClick={() => onSelectTab(item.id)}
+                                onClick={() => setActiveTab(item)}
                                 style={{
                                     width: '100%',
                                     textAlign: 'left',
@@ -61,7 +66,7 @@ export default function Sidebar({ items, activeTab, onSelectTab }: SidebarProps)
                                     if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
                                 }}
                             >
-                                {item.label}
+                                {t(menuLabelKey[item])}
                             </button>
                         );
                     })}
@@ -79,8 +84,8 @@ export default function Sidebar({ items, activeTab, onSelectTab }: SidebarProps)
                     opacity: 0.85,
                 }}
             >
-                <div>© {new Date().getFullYear()} Your App Name</div>
-                <div>No cookies • Local preferences</div>
+                <div>{t('footer.copyright')}</div>
+                <div>{t('footer.noCookies')}</div>
             </div>
         </aside>
     );
