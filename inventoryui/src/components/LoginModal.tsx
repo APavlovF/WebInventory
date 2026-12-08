@@ -1,5 +1,5 @@
 // src/components/LoginModal.tsx
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { BASE_BACKEND_URL } from '../api';
 import { useI18n } from '../i18n/useI18n';
 import { c, alpha } from '../theme/themes';
@@ -35,14 +35,7 @@ export default function LoginModal({ onSuccess, onClose, initialToken }: LoginMo
     const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string>("");
     const [successMessage, setSuccessMessage] = useState<string>("");
-    const [isLoading, setIsLoading] = useState<boolean>(false);
-
-    useEffect(() => {
-        if (initialToken) {
-            setIsFirstAccess(true);
-            setLoginOrToken(initialToken);
-        }
-    }, [initialToken]);
+    const [isLoading, setIsLoading] = useState<boolean>(false);  
 
     const handleSubmit = async (e: React.SyntheticEvent) => {
         e.preventDefault();

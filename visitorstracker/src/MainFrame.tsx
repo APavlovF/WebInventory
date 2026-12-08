@@ -5,6 +5,8 @@ import VisitorsCanvas from './VisitorsCanvas';
 import { useI18n } from './i18n/useI18n';
 import type { TKey } from './i18n/en';
 import { c, alpha, type ThemeName } from '../../inventoryui/src/theme/themes';
+import LoginModal from '../../inventoryui/src/components/LoginModal';
+import { I18nProvider as I18nProvider } from '../../inventoryui/src/i18n/I18nContext';
 
 const SUPPORT_EMAIL = 'pavlovfontanka@gmail.com';
 const DEFAULT_LOGO = './logo.png';
@@ -24,6 +26,8 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
     const { t } = useI18n();
     const [activeTab, setActiveTab] = useState<TabType>('today');
     const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+    const [isLoginOpen, setIsLoginOpen] = useState<boolean>(false);
+    const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem('authToken')));  
 
     const footerLinkStyle: React.CSSProperties = {
         background: 'none',
@@ -179,6 +183,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
                         <button
                             type="button"
+                            onClick={() => setIsLoginOpen(true)}
                             style={{
                                 padding: '6px 14px',
                                 backgroundColor: c.accent,
@@ -193,7 +198,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                                 boxShadow: `0 2px 8px ${alpha('accent', 0.2)}`,
                             }}
                         >
-                            {t('sidebar.signIn')}
+                            {isAuthenticated ? 'SIGNED IN' : t('sidebar.signIn')}
                         </button>
                     </div>
                 </header>
@@ -249,6 +254,19 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                     </div>
                 </footer>
             </main>
+
+            {isLoginOpen && (
+                <I18nProvider>
+                    <LoginModal
+                        onClose={() => setIsLoginOpen(false)}
+                        onSuccess={() => {
+                            setIsAuthenticated(true);
+                            setIsLoginOpen(false);
+                        }}
+                    />
+                </I18nProvider>
+            )}
+
         </div>
     );
 }

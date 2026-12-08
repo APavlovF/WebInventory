@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Folder Include="Source\" />
+    <Folder Include="Visitiors\Controllers\" />
   </ItemGroup>
 
   <ItemGroup>
