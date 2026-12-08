@@ -9,7 +9,7 @@ import LoginModal from '../../inventoryui/src/components/LoginModal';
 import { I18nProvider as I18nProvider } from '../../inventoryui/src/i18n/I18nContext';
 
 const SUPPORT_EMAIL = 'pavlovfontanka@gmail.com';
-const DEFAULT_LOGO = './logo.png';
+const DEFAULT_LOGO = './favicon.svg';
 
 const tabTitleKey: Record<TabType, TKey> = {
     today: 'nav.today',
