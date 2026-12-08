@@ -53,6 +53,16 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
     const hasPending = pendingSyncCount > 0;
 
+    const handleAuthClick = () => {
+        if (isAuthenticated) {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('session_login_time');
+            setIsAuthenticated(false);
+        } else {
+            setIsLoginOpen(true);
+        }
+    };
+
     return (
         <div
             style={{
@@ -183,7 +193,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
                         <button
                             type="button"
-                            onClick={() => setIsLoginOpen(true)}
+                            onClick={handleAuthClick}
                             style={{
                                 padding: '6px 14px',
                                 backgroundColor: c.accent,
@@ -198,7 +208,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                                 boxShadow: `0 2px 8px ${alpha('accent', 0.2)}`,
                             }}
                         >
-                            {isAuthenticated ? 'SIGNED IN' : t('sidebar.signIn')}
+                            {isAuthenticated ? 'Sign out' : t('sidebar.signIn')}
                         </button>
                     </div>
                 </header>

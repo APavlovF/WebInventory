@@ -67,7 +67,12 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowUI", policy =>
     {
-        policy.WithOrigins("http://localhost:5050", "https://webinventory.pages.dev", "https://inventory.twosimplex.com")
+        policy.WithOrigins(
+                "http://localhost:5050",
+                "http://localhost:56932",
+                "https://webinventory.pages.dev",
+                "https://inventory.twosimplex.com",
+                "https://visitors.twosimplex.com")
             .AllowAnyHeader()
             .AllowAnyMethod()
             .WithExposedHeaders("Content-Disposition");
