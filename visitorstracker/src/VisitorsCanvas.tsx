@@ -7,6 +7,7 @@ import {
     flushPendingVisitors,
     syncWithBackend,
     isLoggedIn,
+    formatDisplayDate,
     SYNC_RETRY_MS,
     type VisitorRecord,
 } from './services/visitorSync';
@@ -69,10 +70,11 @@ interface EditDraft {
 }
 
 interface VisitorsCanvasProps {
+    todayDate: string;
     onPendingCountChange?: (count: number) => void;
 }
 
-export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasProps) {
+export default function VisitorsCanvas({ todayDate, onPendingCountChange }: VisitorsCanvasProps) {
     const { t } = useI18n();
 
     const [records, setRecords] = useState<VisitorRecord[]>(loadLocalVisitors);
@@ -86,6 +88,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
 
     // Entry form state (only Name is required)
     const [arrival, setArrival] = useState<string>(getCurrentDateTimeLocal);
+    const [isArrivalManual, setIsArrivalManual] = useState(false);
     const [name, setName] = useState('');
     const [visitorId, setVisitorId] = useState('');
     const [rank, setRank] = useState('');
@@ -112,7 +115,12 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
 
     // Tick every minute so active Duration cells stay live
     useEffect(() => {
-        const updateClock = () => setNowTime(getCurrentTimeStr());
+        const updateClock = () => {
+            setNowTime(getCurrentTimeStr());
+            if (!isArrivalManual) {
+                setArrival(getCurrentDateTimeLocal());
+            }
+        };
         const msUntilNextMinute = (60 - new Date().getSeconds()) * 1000;
 
         let intervalId: number | undefined;
@@ -125,7 +133,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
             clearTimeout(timeoutId);
             if (intervalId !== undefined) clearInterval(intervalId);
         };
-    }, []);
+    }, [isArrivalManual]);
 
     // Close and clear departure dropdown when clicking outside
     useEffect(() => {
@@ -180,12 +188,11 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
     }, [pendingCount, onPendingCountChange]);
 
     // Today's records (newest first by default)
-    const todaysRecords = useMemo(() => {
-        const today = getTodayDateStr();
+    const todaysRecords = useMemo(() => {        
         return records
-            .filter((r) => r.arrival.startsWith(today))
+            .filter((r) => r.arrival.startsWith(todayDate))
             .sort((a, b) => b.arrival.localeCompare(a.arrival));
-    }, [records]);
+    }, [records, todayDate]);
 
     // Active (on-site) visitors for Departure combobox
     const activeVisitors = useMemo(
@@ -220,7 +227,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     }, [todaysRecords]);
 
-    const handleAddVisitor = (e: React.FormEvent) => {
+    const handleAddVisitor = (e: React.SubmitEvent<HTMLFormElement>) => {
         e.preventDefault();
         if (!name.trim()) return;
 
@@ -244,6 +251,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         setDestination('');
         setNotes('');
         setArrival(getCurrentDateTimeLocal());
+        setIsArrivalManual(false);
     };
 
     const handleConfirmDeparture = () => {
@@ -481,7 +489,10 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                         <input
                             type="datetime-local"
                             value={arrival}
-                            onChange={(e) => setArrival(e.target.value)}
+                            onChange={(e) => {
+                                setArrival(e.target.value);
+                                setIsArrivalManual(true);
+                            }}
                             style={inputStyle}
                         />
                     </div>
@@ -842,7 +853,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                         {t('visitors.todayTitle')}
                     </h2>
                     <span style={{ fontSize: '12px', fontFamily: 'monospace', color: c.textMuted }}>
-                        ({getTodayDateStr()})
+                        ({formatDisplayDate(todayDate)})
                     </span>
 
                     {pendingCount > 0 && isLoggedIn() && (

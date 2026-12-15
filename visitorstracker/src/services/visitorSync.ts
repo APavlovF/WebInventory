@@ -59,6 +59,17 @@ function storageKey(): string {
     return user ? `${DEMO_STORAGE_KEY}:user:${user}` : DEMO_STORAGE_KEY;
 }
 
+export function formatDisplayDate(isoDateStr: string): string {
+    const [y, m, d] = isoDateStr.split('-').map(Number);
+    if (!y || !m || !d) return isoDateStr;
+
+    return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+    });
+}
+
 class HttpError extends Error {
     status: number;
     constructor(status: number) {

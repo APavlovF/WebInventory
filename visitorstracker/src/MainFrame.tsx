@@ -7,6 +7,7 @@ import {
     countPendingVisitors,
     finishUserSession,
     flushPendingVisitors,
+    formatDisplayDate,
     SESSION_EXPIRED_EVENT,
 } from './services/visitorSync';
 import { useI18n } from './i18n/useI18n';
@@ -17,6 +18,12 @@ import { I18nProvider as I18nProvider } from '../../inventoryui/src/i18n/I18nCon
 
 const SUPPORT_EMAIL = 'pavlovfontanka@gmail.com';
 const DEFAULT_LOGO = './favicon.svg';
+
+const getTodayDateStr = () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
 
 const tabTitleKey: Record<TabType, TKey> = {
     today: 'nav.today',
@@ -35,6 +42,16 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
     const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
     const [isLoginOpen, setIsLoginOpen] = useState<boolean>(false);
     const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem('authToken')));
+    const [todayDateStr, setTodayDateStr] = useState<string>(getTodayDateStr);
+
+    useEffect(() => {
+        const checkDateRollover = () => {
+            const current = getTodayDateStr();
+            setTodayDateStr((prev) => (prev !== current ? current : prev));
+        };
+        const interval = window.setInterval(checkDateRollover, 60_000);
+        return () => clearInterval(interval);
+    }, []);
 
     const footerLinkStyle: React.CSSProperties = {
         background: 'none',
@@ -50,8 +67,13 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
     const renderViewport = () => {
         switch (activeTab) {
             case 'today':
-                // key remounts the canvas on login/logout so it reloads from the right storage bucket
-                return <VisitorsCanvas key={isAuthenticated ? 'live' : 'demo'} onPendingCountChange={setPendingSyncCount} />;
+                return (
+                    <VisitorsCanvas
+                        key={isAuthenticated ? 'live' : 'demo'}
+                        todayDate={todayDateStr}
+                        onPendingCountChange={setPendingSyncCount}
+                    />
+                );
             case 'history':
                 return <div style={{ padding: '24px', color: c.textMuted }}>History Archive (coming next)</div>;
             case 'settings':
@@ -108,11 +130,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
     const getTabTitle = (tab: TabType): string => {
         if (tab === 'today') {
-            return new Date().toLocaleDateString(undefined, {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-            });
+            return formatDisplayDate(todayDateStr); // "Dec 15, 2026"
         }
         return t(tabTitleKey[tab]);
     };
