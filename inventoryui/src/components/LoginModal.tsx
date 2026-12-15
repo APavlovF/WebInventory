@@ -86,6 +86,7 @@ export default function LoginModal({ onSuccess, onClose, initialToken }: LoginMo
             if (!response.ok) throw new Error(t('login.err.invalidCredentials'));
             const data = await response.json();
             localStorage.setItem("authToken", data.token);
+            localStorage.setItem("authUser", loginOrToken.trim().toLowerCase()); // keys this user's local visitor storage
             localStorage.setItem("session_login_time", new Date().getTime().toString());
             onSuccess(); // Triggers authentication in parent frame
         } catch (err: unknown) {

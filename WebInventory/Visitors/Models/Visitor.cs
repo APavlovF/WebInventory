@@ -25,4 +25,11 @@ public class Visitor : IEntityTypeConfiguration<Visitor>
         builder.Property(v => v.Note).HasMaxLength(250);
         builder.Property(v => v.Role).HasMaxLength(250);
     }
+
+    public string TrimLength(string value)
+    {
+        string trimmed = value?.Trim();
+
+        return trimmed is { Length: > 250 } ? trimmed[..250] : trimmed;
+    }
 }

@@ -5,6 +5,9 @@ import {
     loadLocalVisitors,
     upsertAndSyncVisitor,
     flushPendingVisitors,
+    syncWithBackend,
+    isLoggedIn,
+    SYNC_RETRY_MS,
     type VisitorRecord,
 } from './services/visitorSync';
 
@@ -136,8 +139,9 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    // Full sync (push pending, then pull today's records). No-op in demo mode.
     const syncNow = useCallback(() => {
-        void flushPendingVisitors(setRecords);
+        void syncWithBackend(setRecords);
     }, []);
 
     useEffect(() => {
@@ -150,8 +154,14 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
         window.addEventListener('online', handleOnline);
         window.addEventListener('offline', handleOffline);
 
+        // On mount (= right after login or page reload): push anything pending, pull today's records.
+        // In demo mode these calls return immediately and never touch the network.
         syncNow();
-        const interval = setInterval(syncNow, 30_000);
+
+        // Background retry for queued records; does nothing when there is nothing pending.
+        const interval = setInterval(() => {
+            if (isLoggedIn()) void flushPendingVisitors(setRecords);
+        }, SYNC_RETRY_MS);
 
         return () => {
             window.removeEventListener('online', handleOnline);
@@ -835,7 +845,7 @@ export default function VisitorsCanvas({ onPendingCountChange }: VisitorsCanvasP
                         ({getTodayDateStr()})
                     </span>
 
-                    {pendingCount > 0 && (
+                    {pendingCount > 0 && isLoggedIn() && (
                         <button
                             type="button"
                             onClick={syncNow}

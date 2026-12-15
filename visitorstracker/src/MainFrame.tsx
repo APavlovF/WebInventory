@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar, { type TabType } from './Sidebar';
 import PreferencesBar from './PreferencesBar';
 import VisitorsCanvas from './VisitorsCanvas';
+import {
+    clearDemoVisitors,
+    countPendingVisitors,
+    finishUserSession,
+    flushPendingVisitors,
+    SESSION_EXPIRED_EVENT,
+} from './services/visitorSync';
 import { useI18n } from './i18n/useI18n';
 import type { TKey } from './i18n/en';
 import { c, alpha, type ThemeName } from '../../inventoryui/src/theme/themes';
@@ -43,7 +50,8 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
     const renderViewport = () => {
         switch (activeTab) {
             case 'today':
-                return <VisitorsCanvas onPendingCountChange={setPendingSyncCount} />;
+                // key remounts the canvas on login/logout so it reloads from the right storage bucket
+                return <VisitorsCanvas key={isAuthenticated ? 'live' : 'demo'} onPendingCountChange={setPendingSyncCount} />;
             case 'history':
                 return <div style={{ padding: '24px', color: c.textMuted }}>History Archive (coming next)</div>;
             case 'settings':
@@ -53,14 +61,49 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
     const hasPending = pendingSyncCount > 0;
 
-    const handleAuthClick = () => {
-        if (isAuthenticated) {
-            localStorage.removeItem('authToken');
-            localStorage.removeItem('session_login_time');
-            setIsAuthenticated(false);
-        } else {
+    // Ends the session. Order matters: finishUserSession() must run while authToken/authUser still
+    // identify the user, so it can drop their synced records and keep only the pending ones.
+    const signOut = () => {
+        finishUserSession();
+        localStorage.removeItem('authToken');
+        localStorage.removeItem('authUser');
+        localStorage.removeItem('session_login_time');
+        setPendingSyncCount(0);
+        setIsAuthenticated(false);
+    };
+
+    // Server answered 401 (session timed out): sign out automatically; pending records stay stored for this user
+    useEffect(() => {
+        const onUnauthorized = () => {
+            if (!localStorage.getItem('authToken')) return; // already signed out
+            signOut();
             setIsLoginOpen(true);
+        };
+        window.addEventListener(SESSION_EXPIRED_EVENT, onUnauthorized);
+        return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onUnauthorized);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const handleAuthClick = async () => {
+        if (!isAuthenticated) {
+            setIsLoginOpen(true);
+            return;
         }
+
+        // Last attempt to push unsynced records before leaving
+        if (countPendingVisitors() > 0) {
+            await flushPendingVisitors(() => {});
+            const stillPending = countPendingVisitors();
+            if (
+                stillPending > 0 &&
+                !window.confirm(
+                    `${stillPending} record(s) have not reached the server yet. They stay saved on this device and are sent the next time you sign in. Sign out now?`
+                )
+            ) {
+                return;
+            }
+        }
+        signOut();
     };
 
     return (
@@ -270,6 +313,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                     <LoginModal
                         onClose={() => setIsLoginOpen(false)}
                         onSuccess={() => {
+                            clearDemoVisitors(); // demo records must never reach a real account
                             setIsAuthenticated(true);
                             setIsLoginOpen(false);
                         }}
