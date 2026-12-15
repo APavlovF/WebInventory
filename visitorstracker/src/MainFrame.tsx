@@ -34,7 +34,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
     const [activeTab, setActiveTab] = useState<TabType>('today');
     const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
     const [isLoginOpen, setIsLoginOpen] = useState<boolean>(false);
-    const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem('authToken')));  
+    const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem('authToken')));
 
     const footerLinkStyle: React.CSSProperties = {
         background: 'none',
@@ -92,7 +92,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
 
         // Last attempt to push unsynced records before leaving
         if (countPendingVisitors() > 0) {
-            await flushPendingVisitors(() => {});
+            await flushPendingVisitors(() => { });
             const stillPending = countPendingVisitors();
             if (
                 stillPending > 0 &&
@@ -104,6 +104,17 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
             }
         }
         signOut();
+    };
+
+    const getTabTitle = (tab: TabType): string => {
+        if (tab === 'today') {
+            return new Date().toLocaleDateString(undefined, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+            });
+        }
+        return t(tabTitleKey[tab]);
     };
 
     return (
@@ -180,16 +191,31 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                         <span
                             style={{
                                 fontSize: '12px',
+                                fontWeight: 700,
                                 fontFamily: 'monospace',
                                 padding: '4px 10px',
                                 borderRadius: '9999px',
-                                border: `1px solid ${alpha(hasPending ? 'warning' : 'accent', 0.4)}`,
-                                color: hasPending ? c.warning : c.accent,
-                                backgroundColor: alpha(hasPending ? 'warning' : 'accent', 0.05),
+                                border: `1.5px solid ${!isAuthenticated
+                                        ? c.danger
+                                        : alpha(hasPending ? 'warning' : 'accent', 0.4)
+                                    }`,
+                                color: !isAuthenticated
+                                    ? c.danger
+                                    : hasPending
+                                        ? c.warning
+                                        : c.accent,
+                                backgroundColor: alpha(
+                                    !isAuthenticated ? 'danger' : hasPending ? 'warning' : 'accent',
+                                    !isAuthenticated ? 0.08 : 0.05
+                                ),
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            {hasPending ? `LOCAL QUEUE (${pendingSyncCount})` : 'SYNCED'}
+                            {!isAuthenticated
+                                ? 'DEMO'
+                                : hasPending
+                                    ? `LOCAL QUEUE (${pendingSyncCount})`
+                                    : 'SYNCED'}
                         </span>
 
                         <span
@@ -216,7 +242,7 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                             whiteSpace: 'nowrap',
                         }}
                     >
-                        {t(tabTitleKey[activeTab])}
+                        {getTabTitle(activeTab)}
                     </h1>
 
                     {/* Upper-right corner: Theme Switcher + Sign In */}
@@ -289,15 +315,15 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                     <div>{t('footer.tagline')}</div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
                             {t('legal.termsTitle')}
                         </button>
                         <span>•</span>
-                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
                             {t('legal.privacyTitle')}
                         </button>
                         <span>•</span>
-                        <button type="button" onClick={() => {}} style={footerLinkStyle}>
+                        <button type="button" onClick={() => { }} style={footerLinkStyle}>
                             {t('legal.refundTitle')}
                         </button>
                         <span>•</span>
