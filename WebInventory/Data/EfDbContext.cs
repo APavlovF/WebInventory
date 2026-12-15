@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using WebInventory.Models;
+using WebInventory.Visitors.Models;
 
 namespace WebInventory.Data;
 
@@ -13,6 +14,7 @@ public class EfDbContext(DbContextOptions<EfDbContext> options) : DbContext(opti
     public DbSet<Unit> Units { get; set; }
     public DbSet<UnitStock> UnitStocks { get; set; }
     public DbSet<User> Users { get; set; }
+    public DbSet<Visitor> Visitors { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
