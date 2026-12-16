@@ -9,6 +9,7 @@ using WebInventory.Data;
 using WebInventory.DataAi;
 using WebInventory.InvoiceAi;
 using WebInventory.Services;
+using WebInventory.Visitors.Services;
 
 QuestPDF.Settings.License = LicenseType.Community;
 
@@ -38,6 +39,7 @@ builder.Services.AddScoped<IFileWriterFactory, FileWriterFactory>();
 builder.Services.AddScoped<IFileWriter, PdfFileWriter>();
 builder.Services.AddScoped<IFileWriter, TxtFileWriter>();
 builder.Services.AddScoped<IFileWriter, XlsxFileWriter>();
+builder.Services.AddScoped<VisitorsService>();
 
 builder.Services.AddTransient<DapperDbContext>();
 builder.Services.AddTransient<IDatabaseReader, DapperReader>();

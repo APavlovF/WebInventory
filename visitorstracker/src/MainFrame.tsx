@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import Sidebar, { type TabType } from './Sidebar';
 import PreferencesBar from './PreferencesBar';
 import VisitorsCanvas from './VisitorsCanvas';
+import HistoryCanvas from './HistoryCanvas';
 import {
     clearDemoVisitors,
     countPendingVisitors,
@@ -75,7 +76,12 @@ export default function MainFrame({ theme, setTheme }: MainFrameProps) {
                     />
                 );
             case 'history':
-                return <div style={{ padding: '24px', color: c.textMuted }}>History Archive (coming next)</div>;
+                return (
+                    <HistoryCanvas
+                        key={isAuthenticated ? 'history-live' : 'history-demo'}
+                        isAuthenticated={isAuthenticated}
+                    />
+                );
             case 'settings':
                 return <div style={{ padding: '24px', color: c.textMuted }}>Settings (coming next)</div>;
         }
