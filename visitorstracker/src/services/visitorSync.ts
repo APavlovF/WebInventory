@@ -433,3 +433,49 @@ export async function fetchVisitorsByDateRange(
     const data = (await res.json()) as BackendVisitorDto[];
     return data.map((dto) => fromBackendDto(dto));
 }
+
+export type ExportFormat = 'csv' | 'excel';
+
+export async function exportVisitors(
+    format: ExportFormat,
+    from?: string,
+    to?: string
+): Promise<void> {
+    const params = new URLSearchParams();
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+
+    const query = params.toString();
+    // Uses the exact same API_BASE as fetchVisitorsByDateRange (e.g. ".../api/visitor")
+    const url = `${API_BASE}/export/${format}${query ? `?${query}` : ''}`;
+
+    const token = localStorage.getItem('authToken');
+    const headers: HeadersInit = {};
+    if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(url, {
+        method: 'POST',
+        headers,
+    });
+
+    if (!res.ok) {
+        throw new Error(`Export failed (${res.status})`);
+    }
+
+    const blob = await res.blob();
+    const fallbackName = `visitors_${from?.slice(0, 10) || 'all'}_to_${to?.slice(0, 10) || 'now'}.${format === 'csv' ? 'csv' : 'xlsx'}`;
+    const disposition = res.headers.get('content-disposition');
+    const match = disposition?.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/i);
+    const filename = match?.[1]?.replace(/['"]/g, '') || fallbackName;
+
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(downloadUrl);
+}

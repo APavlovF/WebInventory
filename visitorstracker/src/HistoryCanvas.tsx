@@ -4,18 +4,13 @@ import { useI18n } from './i18n/useI18n';
 import {
     fetchVisitorsByDateRange,
     formatDisplayDate,
+    exportVisitors,
+    type ExportFormat,
     type VisitorRecord,
 } from './services/visitorSync';
 
 type SortColumn = 'arrival' | 'name' | 'visitorId' | 'rank' | 'destination' | 'departure' | 'duration';
 type SortDirection = 'asc' | 'desc';
-type ExportFormat = 'csv' | 'excel';
-
-const API_ROOT = import.meta.env.VITE_API_URL ?? 'https://localhost:7045';
-const EXPORT_ENDPOINTS: Record<ExportFormat, string> = {
-    csv: `${API_ROOT}/api/visitor/export/csv`,
-    excel: `${API_ROOT}/api/visitor/export/excel`,
-};
 
 const getDurationMinutes = (arrivalIso: string, departureTime: string): number | null => {
     if (!departureTime) return null;
@@ -172,42 +167,9 @@ export default function HistoryCanvas({ isAuthenticated }: HistoryCanvasProps) {
         setErrorMsg(null);
 
         try {
-            const params = new URLSearchParams();
-            if (fromDate) params.append('from', `${fromDate}T00:00:00`);
-            if (toDate) params.append('to', `${toDate}T23:59:59`);
-
-            const query = params.toString();
-            const url = `${EXPORT_ENDPOINTS[format]}${query ? `?${query}` : ''}`;
-
-            const token = localStorage.getItem('authToken');
-            const headers: HeadersInit = {};
-            if (token) {
-                headers['Authorization'] = `Bearer ${token}`;
-            }
-
-            const res = await fetch(url, {
-                method: 'POST',
-                headers,                
-            });
-
-            if (!res.ok) {
-                throw new Error(`Export failed (${res.status})`);
-            }
-
-            const blob = await res.blob();
-            const fallbackName = `visitors_${fromDate || 'all'}_to_${toDate || 'now'}.${format === 'csv' ? 'csv' : 'xlsx'}`;
-            const disposition = res.headers.get('content-disposition');
-            const match = disposition?.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/i);
-            const filename = match?.[1]?.replace(/['"]/g, '') || fallbackName;
-
-            const downloadUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = downloadUrl;
-            link.download = filename;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(downloadUrl);
+            const fromIso = fromDate ? `${fromDate}T00:00:00` : undefined;
+            const toIso = toDate ? `${toDate}T23:59:59` : undefined;
+            await exportVisitors(format, fromIso, toIso);
         } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : 'Export failed.');
         } finally {
